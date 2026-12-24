@@ -5,13 +5,70 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/popups/portal/{slug}/apps/{app_id}/launch": {
+      "get": {
+        "tags": [
+          "third-party-sso"
+        ],
+        "summary": "Get Sso Launch",
+        "operationId": "third-party-sso-get_sso_launch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "App Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SSOLaunchPublic"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/popups/portal/list": {
       "get": {
         "tags": [
           "popups"
         ],
         "summary": "List Portal Popups",
-        "description": "List popups visible to the current human in the Portal.\n\nActive popups are visible to everyone in the tenant. Ended popups (recap\nmode) are visible only to humans who participated, resolved via the same\naccess ladder used by the passes/events gates.",
+        "description": "List popups visible to the current human in the Portal.\n\nOpen popups are visible to everyone in the tenant. Ended popups (recap\nmode: stored as ended, or active and past their last day) are visible only\nto humans who participated, resolved via the same access ladder used by\nthe passes/events gates.",
         "operationId": "popups-list_portal_popups",
         "security": [
           {
@@ -1157,6 +1214,105 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Delete Portal Event",
+        "description": "Permanently delete an event (the whole series for a recurring master).\n\nOwner only: unlike edit/cancel, the host and collaborators can't delete,\nsince it's irreversible. Never on an ended popup. Mirrors the admin\n``DELETE /events/{id}``.",
+        "operationId": "events-delete_portal_event",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Event Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/portal/events/{event_id}/detach-occurrence": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Detach Portal Occurrence",
+        "description": "Materialize one managed recurring occurrence for an isolated edit.",
+        "operationId": "events-detach_portal_occurrence",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Event Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OccurrenceRef"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPublic"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/events/portal/events/{event_id}/admin-notes": {
@@ -2052,7 +2208,7 @@
           "event-settings"
         ],
         "summary": "Get Portal Event Settings",
-        "description": "Get event settings for a popup (portal). Returns null if not configured.",
+        "description": "Get event settings for a popup (portal). Returns null if not configured.\n\n``event_enabled`` answers for the caller: people who cannot open the whole\ncalendar cannot add events to it either.",
         "operationId": "event-settings-get_portal_event_settings",
         "security": [
           {
@@ -2339,6 +2495,18 @@
         "title": "AttendanceMode",
         "description": "How attendance is taken for an event (SIM-106).\n\n* ``none``: no attendance is taken; the QR and the roll call are off.\n* ``host_rollcall``: the organizer marks people present by hand; the QR\n  is neither shown nor accepted.\n* ``self_checkin``: the QR is on AND the organizer can still mark people\n  by hand. Both write the same attendance.\n\nOnce an event has any check-in it can no longer go back to ``none``;\nswitching between the other two keeps every record."
       },
+      "CalendarAccess": {
+        "type": "string",
+        "enum": [
+          "public",
+          "signed_in",
+          "accepted",
+          "ticket",
+          "closed"
+        ],
+        "title": "CalendarAccess",
+        "description": "Who can open the popup's event calendar (``app.services.calendar_access``)."
+      },
       "CheckoutMode": {
         "type": "string",
         "enum": [
@@ -2451,13 +2619,12 @@
           "effective_booking_mode": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/VenueBookingMode"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Effective Booking Mode"
+            ]
           },
           "opaque_conflicts": {
             "items": {
@@ -3334,6 +3501,13 @@
             "type": "string",
             "format": "uuid",
             "title": "Id"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
           },
           "occurrence_id": {
             "anyOf": [
@@ -4489,6 +4663,21 @@
         ],
         "title": "ListModel[TrackPublic]"
       },
+      "OccurrenceRef": {
+        "properties": {
+          "occurrence_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurrence Start"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurrence_start"
+        ],
+        "title": "OccurrenceRef",
+        "description": "Body referencing a specific instance of a recurring series."
+      },
       "Paging": {
         "properties": {
           "limit": {
@@ -4601,6 +4790,16 @@
             "$ref": "#/components/schemas/PopupStatus",
             "default": "draft"
           },
+          "effective_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PopupStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sale_type": {
             "$ref": "#/components/schemas/SaleType",
             "default": "application"
@@ -4619,11 +4818,16 @@
             "title": "Sells Directly",
             "default": false
           },
+          "visible_in_portal": {
+            "type": "boolean",
+            "title": "Visible In Portal",
+            "default": true
+          },
           "start_date": {
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date"
               },
               {
                 "type": "null"
@@ -4635,13 +4839,24 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date"
               },
               {
                 "type": "null"
               }
             ],
             "title": "End Date"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "image_url": {
             "anyOf": [
@@ -4804,6 +5019,18 @@
             ],
             "title": "Theme Config"
           },
+          "sidebar_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidebar Config"
+          },
           "favicon_url": {
             "anyOf": [
               {
@@ -4890,6 +5117,10 @@
             "$ref": "#/components/schemas/ApplicationLayout",
             "default": "single_page"
           },
+          "calendar_access": {
+            "$ref": "#/components/schemas/CalendarAccess",
+            "default": "public"
+          },
           "events_enabled": {
             "type": "boolean",
             "title": "Events Enabled",
@@ -4903,6 +5134,20 @@
           "show_attendee_directory": {
             "type": "boolean",
             "title": "Show Attendee Directory",
+            "default": false
+          },
+          "directory_fields": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Directory Fields",
+            "default": []
+          },
+          "badges_enabled": {
+            "type": "boolean",
+            "title": "Badges Enabled",
             "default": false
           },
           "edit_passes_enabled": {
@@ -5137,6 +5382,24 @@
           "allowed"
         ],
         "title": "RsvpEligibility"
+      },
+      "SSOLaunchPublic": {
+        "properties": {
+          "app_name": {
+            "type": "string",
+            "title": "App Name"
+          },
+          "start_url": {
+            "type": "string",
+            "title": "Start Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_name",
+          "start_url"
+        ],
+        "title": "SSOLaunchPublic"
       },
       "SaleType": {
         "type": "string",
